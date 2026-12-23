@@ -1,0 +1,11 @@
+# Data, copyrighted full texts and bulk search results stay local: back them up separately
+papers/*/data/
+papers/*/sources/
+papers/*/literature.jsonl
+# Rebuilt by rp.py, except the snapshots used by "rp.py diff"
+papers/*/build/*
+!papers/*/build/draft.r*.md
+.env
+.env.*
+__pycache__/
+.venv/

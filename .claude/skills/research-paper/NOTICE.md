@@ -8,6 +8,6 @@ pipeline with human gates, the checks for typical AI research failures, the revi
 scale, criteria fixed before re-review, and the rule against silent changes in claim strength.
 
 Changes: seven stages instead of ten, one skill instead of four, mechanical checks moved to one
-script, and literature search through arxivLM. The original author has not endorsed this version.
+script, and a built-in literature search ported from arxivLM (a running arxivLM server is optional). The original author has not endorsed this version.
 
 This folder is available under the same licence, for noncommercial use with attribution.

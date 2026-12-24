@@ -462,7 +462,8 @@ class TestRpScientificChecksAndLifecycle(unittest.TestCase):
             Path("method.md").write_text("# Method\n## Planned keys\n- `f1_ours`: macro F1\n", encoding="utf-8")
             Path("data_report.md").write_text("Clean: 1000 rows.\n", encoding="utf-8")
             Path("data/clean/train.csv").write_text("x,y\n1,0\n", encoding="utf-8")
-            self._run_cli("-C", str(self.root), "approve", "2", "--note", "Approved method")
+            gate2 = self._run_cli("-C", str(self.root), "approve", "2", "--note", "Approved method")
+            self.assertIn("Planned keys: f1_ours", gate2)
 
             # Stage 3: results + figure
             Path("results/metrics.csv").write_text("model,f1\nours,0.912\n", encoding="utf-8")
@@ -603,33 +604,32 @@ class TestRpScientificChecksAndLifecycle(unittest.TestCase):
             out = self._run_cli("-C", str(self.root), "lit", "import", "caller_export.bib")
             self.assertIn("1 new", out)
 
-        # 2. planned_keys handles multiple keys, bold, label-before-key, non-first table col, and flags unreadable backticks
+        # 2. planned_keys reads one key per line; every other line errors, so no key is dropped silently
         with chdir(self.root):
+            head = "## Planned keys\n- `ok`: valid\n"
             Path("method.md").write_text(
-                "## Planned keys\n"
-                "- `acc_ours`: test accuracy computed with `sklearn` on `split_v2`\n"
-                "- `acc`, `f1`: main metrics\n"
-                "- **`bold_key`**: bolded entry\n"
-                "- Primary: `labeled_key` (computed with `scipy`)\n"
-                "| 1 | `table_col2` | main from `run.py` |\n"
-                "`auc_ours`, `ece_ours`\n",
+                head + "- `acc:test`: computed with `sklearn`\n  on `split_v2`\n\n### Secondary\n  - `f1`: nested\n* `auc`\n",
                 encoding="utf-8",
             )
-            self.assertEqual(
-                rp.planned_keys(),
-                ["acc_ours", "acc", "f1", "bold_key", "labeled_key", "table_col2", "auc_ours", "ece_ours"],
-            )
+            self.assertEqual(rp.planned_keys(), ["ok", "acc:test", "f1", "auc"])
             self.assertEqual(rp.check_plan(), [])
-
-            # Unreadable backticked line in Planned keys must error, never drop silently
-            Path("method.md").write_text(
-                "## Planned keys\n"
-                "- `acc_ours`: valid key\n"
-                "- We also check `hidden_null` in the appendix\n",
-                encoding="utf-8",
-            )
-            plan_issues = rp.check_plan()
-            self.assertTrue(any(lv == "ERROR" and "no readable key" in m for lv, m in plan_issues))
+            for line in (
+                "- `acc`, `f1`: main metrics",
+                "- `acc` (main), `f1` (secondary)",
+                "- `acc` vs `f1`",
+                "- `acc`: main; `f1`: second",
+                "- `acc`: main;\n  `f1`: second",
+                "- **`acc`**: main",
+                "- Primary: `acc`",
+                "- acc: no backticks",
+                "  - acc: nested, no backticks",
+                "1. `acc`: numbered",
+                "| `acc` | main |",
+                "`acc`, `f1`",
+            ):
+                with self.subTest(line):
+                    Path("method.md").write_text(head + line + "\n", encoding="utf-8")
+                    self.assertTrue(any(lv == "ERROR" and "one key per line" in m for lv, m in rp.check_plan()))
 
             # 3. Noun 'cause(s)' and month 'May' do not false-alarm, while 'This/that causes' IS caught
             Path("draft.md").write_text(
@@ -639,12 +639,13 @@ class TestRpScientificChecksAndLifecycle(unittest.TestCase):
             )
             self.assertEqual(rp.check_claims(), [])
             Path("draft.md").write_text(
-                "This causes lower mortality.\nA drug that causes harm.\n",
+                "This causes lower mortality.\nA drug that causes harm.\n"
+                "Smoking caused cancer.\nIt both causes and prevents harm.\n",
                 encoding="utf-8",
             )
             claim_warns = rp.check_claims()
-            self.assertEqual(len(claim_warns), 2)
-            self.assertTrue(all("causes" in m for _, m in claim_warns))
+            self.assertEqual(len(claim_warns), 4)
+            self.assertTrue(all("cause" in m for _, m in claim_warns))
             self.assertEqual(
                 rp.audit_diff_lines(["Data were collected in May 2024."], ["Data were collected in June 2024."]),
                 [],

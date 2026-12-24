@@ -85,7 +85,7 @@ ABSTRACT_OVERCLAIM_RE = re.compile(
 )
 STRONG_CLAIM_RE = re.compile(
     r"\b(?:proves?|proved|proven|proving|conclusively|definitively|undeniably|unequivocally"
-    r"|causes?|caused by|causal effect|demonstrates? causally|establishes? causality"
+    r"|causes?|caused(?: by)?|causal effect|demonstrates? causally|establishes? causality"
     r"|first study to|first to (?:show|demonstrate|prove)|novel breakthrough"
     r"|significantly outperforms?|chứng minh chắc chắn|nghiên cứu đầu tiên)\b",
     re.I,
@@ -107,7 +107,7 @@ _CAUSE_SINGULAR_MOD_RE = re.compile(
 )
 _CAUSE_PLURAL_MOD_RE = re.compile(
     r"\b(?:the|these|those|their|our|root|leading|main|primary|underlying|common|major"
-    r"|known|multiple|various|other|different|potential|possible|several|many|both)\s+$",
+    r"|known|multiple|various|other|different|potential|possible|several|many)\s+$",
     re.I,
 )
 
@@ -256,6 +256,7 @@ def cmd_approve(a: argparse.Namespace) -> None:
     issues: list[Issue] = []
     if n == 2:
         issues = check_plan()
+        print("Planned keys: " + (", ".join(planned_keys()) or "none"))
     elif n == 3:
         issues = check_numbers(draft=False)
     elif n == 5:
@@ -643,19 +644,11 @@ def check_citations(online: bool) -> list[Issue]:
     return out
 
 
-_KEY_TOKEN_RE = re.compile(r"`(" + KEY + r")`")
-_KEY_ONLY_SPAN_RE = re.compile(
-    r"^\s*(?:[*_]*`" + KEY + r"`[*_]*(?:\s*[,;/]\s*|\s+and\s+)?)+$",
-    re.I,
-)
-_LEADING_KEYS_RE = re.compile(
-    r"^\s*((?:[*_]*`" + KEY + r"`[*_]*(?:\s*[,;/]\s*|\s+and\s+)?)+)",
-    re.I,
-)
+_KEY_LINE_RE = re.compile(r"\s*[-*+]\s+`(" + KEY + r")`\s*(?::(.*))?")
 
 
 def _parse_planned_keys() -> tuple[list[str], list[Issue]]:
-    """Extract pre-registered confirmatory keys and flag any backticked line that yields no key."""
+    """Extract pre-registered confirmatory keys one per line; any other line is an error, never a guess."""
     keys: list[str] = []
     issues: list[Issue] = []
     seen: set[str] = set()
@@ -676,33 +669,16 @@ def _parse_planned_keys() -> tuple[list[str], list[Issue]]:
         return keys, issues
 
     for line in m.group(1).splitlines():
-        s = line.strip()
-        if not s or re.fullmatch(r"[\|\s:-]+", s):
+        if not line.strip() or re.match(r"#{3,}\s|\W*none:[ \t]*\w", line, re.I):
             continue
-        if re.match(r"^\W*none:[ \t]*\w", s, re.I):
-            continue
-        cands: list[str] = []
-        if s.startswith("|"):
-            cells = [c.strip() for c in s.removeprefix("|").removesuffix("|").split("|")]
-            for cell in cells:
-                if _KEY_ONLY_SPAN_RE.fullmatch(cell):
-                    cands.extend(_KEY_TOKEN_RE.findall(cell))
-        else:
-            body = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", s)
-            sep_m = re.search(r":|\s+[—–-]\s+", body)
-            if sep_m:
-                left = body[: sep_m.start()].strip()
-                right = body[sep_m.end() :].strip()
-                if "`" in left:
-                    cands = _KEY_TOKEN_RE.findall(left)
-                elif lm := _LEADING_KEYS_RE.match(right):
-                    cands = _KEY_TOKEN_RE.findall(lm.group(1))
-            elif lm := _LEADING_KEYS_RE.match(body):
-                cands = _KEY_TOKEN_RE.findall(lm.group(1))
-        if cands:
-            add(cands)
-        elif "`" in s:
-            issues.append(("ERROR", f"method.md Planned keys line has backticks but no readable key: {s[:80]}"))
+        entry = _KEY_LINE_RE.fullmatch(line)
+        wrapped = line[0].isspace() and not re.match(r"\s*(?:[-*+]|\d+[.)]|\|)\s", line)
+        rest = (entry.group(2) or "") if entry else line
+        # A second "`key`:" in the description would be a key that is never checked.
+        if not (entry or wrapped) or re.search(r"`" + KEY + r"`[*_]*\s*:", rest):
+            issues.append(("ERROR", f"Planned keys: write one key per line as - `key`: description, not: {line.strip()[:80]}"))
+        elif entry:
+            add([entry.group(1)])
     return keys, issues
 
 

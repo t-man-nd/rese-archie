@@ -16,7 +16,7 @@ Load `brief.md`, plus the matching file in `checklists/` if declared in `brief.m
    - planned robustness checks, including one that would expose the most obvious shortcut or confounder (guards against Failure Mode M4)
    - what will be reported as exploratory
    - threats to validity and the response to each
-   - **`## Planned keys` (pre-registration):** list every confirmatory result key, with ablations and robustness checks, in backticks: ``- `acc_ours`: primary accuracy on test set``. `RP` rejects a key missing from `results/values.json` or never reported in the draft, so null results cannot be dropped. With no confirmatory numbers, write `none: <reason>`.
+   - **`## Planned keys` (pre-registration):** list every confirmatory result key, with ablations and robustness checks, one per line in exactly this form: ``- `acc_ours`: primary accuracy on test set``. `RP` rejects a key missing from `results/values.json` or never reported in the draft, so null results cannot be dropped. With no confirmatory numbers, write `none: <reason>`.
 
    For qualitative work, replace tests with sampling logic, coding procedure, coder agreement or reflexivity, and saturation. For a review, follow `checklists/prisma-review.md` (search strings, screening rules, dual screening and PRISMA counts).
 
@@ -38,4 +38,4 @@ Do not look at outcomes by group or test hypotheses at this stage. Doing so befo
 
 ## Gate 2
 
-Show the design in three lines, the analysis plan table and pre-registered `Planned keys`, rows lost in cleaning, and the verdict on the data. Approval locks `method.md`, `data_report.md` and `data/clean/`. A later change is allowed, but it is a deviation: record the reason, approve the gate again, and report it in the paper.
+Show the design in three lines, the analysis plan table, every planned key by name, rows lost in cleaning, and the verdict on the data. Approval locks `method.md`, `data_report.md` and `data/clean/`. A later change is allowed, but it is a deviation: record the reason, approve the gate again, and report it in the paper.

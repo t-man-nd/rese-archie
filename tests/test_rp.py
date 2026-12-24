@@ -603,24 +603,48 @@ class TestRpScientificChecksAndLifecycle(unittest.TestCase):
             out = self._run_cli("-C", str(self.root), "lit", "import", "caller_export.bib")
             self.assertIn("1 new", out)
 
-        # 2. planned_keys ignores inline code inside descriptions, handles bullets/tables/bare lists
+        # 2. planned_keys handles multiple keys, bold, label-before-key, non-first table col, and flags unreadable backticks
         with chdir(self.root):
             Path("method.md").write_text(
                 "## Planned keys\n"
                 "- `acc_ours`: test accuracy computed with `sklearn` on `split_v2`\n"
-                "| `f1_base` | baseline from `baseline.py` |\n"
+                "- `acc`, `f1`: main metrics\n"
+                "- **`bold_key`**: bolded entry\n"
+                "- Primary: `labeled_key` (computed with `scipy`)\n"
+                "| 1 | `table_col2` | main from `run.py` |\n"
                 "`auc_ours`, `ece_ours`\n",
                 encoding="utf-8",
             )
-            self.assertEqual(rp.planned_keys(), ["acc_ours", "f1_base", "auc_ours", "ece_ours"])
+            self.assertEqual(
+                rp.planned_keys(),
+                ["acc_ours", "acc", "f1", "bold_key", "labeled_key", "table_col2", "auc_ours", "ece_ours"],
+            )
+            self.assertEqual(rp.check_plan(), [])
 
-            # 3. Noun 'cause(s)' and month 'May' do not cause false positives
+            # Unreadable backticked line in Planned keys must error, never drop silently
+            Path("method.md").write_text(
+                "## Planned keys\n"
+                "- `acc_ours`: valid key\n"
+                "- We also check `hidden_null` in the appendix\n",
+                encoding="utf-8",
+            )
+            plan_issues = rp.check_plan()
+            self.assertTrue(any(lv == "ERROR" and "no readable key" in m for lv, m in plan_issues))
+
+            # 3. Noun 'cause(s)' and month 'May' do not false-alarm, while 'This/that causes' IS caught
             Path("draft.md").write_text(
                 "Heart disease is a leading cause of death; we analyzed all-cause mortality and root cause factors.\n"
-                "We also reviewed known causes of diabetes.\n",
+                "We also reviewed known causes of diabetes. This cause remains unclear.\n",
                 encoding="utf-8",
             )
             self.assertEqual(rp.check_claims(), [])
+            Path("draft.md").write_text(
+                "This causes lower mortality.\nA drug that causes harm.\n",
+                encoding="utf-8",
+            )
+            claim_warns = rp.check_claims()
+            self.assertEqual(len(claim_warns), 2)
+            self.assertTrue(all("causes" in m for _, m in claim_warns))
             self.assertEqual(
                 rp.audit_diff_lines(["Data were collected in May 2024."], ["Data were collected in June 2024."]),
                 [],

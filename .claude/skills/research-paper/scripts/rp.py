@@ -100,22 +100,28 @@ HEDGE_RE = re.compile(
 Issue = tuple[str, str]  # (level, message)
 
 
+_CAUSE_SINGULAR_MOD_RE = re.compile(
+    r"\b(?:a|an|the|one|this|that|its|their|our|root|leading|main|primary|underlying"
+    r"|common|single|major|known|potential|possible|direct|indirect|exact)\s+$",
+    re.I,
+)
+_CAUSE_PLURAL_MOD_RE = re.compile(
+    r"\b(?:the|these|those|their|our|root|leading|main|primary|underlying|common|major"
+    r"|known|multiple|various|other|different|potential|possible|several|many|both)\s+$",
+    re.I,
+)
+
+
 def _strong_claim_matches(text: str) -> list[re.Match[str]]:
     """Return STRONG_CLAIM_RE matches excluding common noun uses of 'cause(s)'."""
     hits: list[re.Match[str]] = []
     for m in STRONG_CLAIM_RE.finditer(text):
-        if m.group(0).lower() in ("cause", "causes"):
+        word = m.group(0).lower()
+        if word in ("cause", "causes"):
             prefix = text[: m.start()]
             suffix = text[m.end() :]
-            if prefix.endswith("-"):
-                continue
-            if re.search(
-                r"\b(?:a|an|the|one|this|that|its|their|our|root|leading|main|primary|underlying|common|single|major|known|multiple|various|other|different|potential|possible)\s+$",
-                prefix,
-                re.I,
-            ):
-                continue
-            if re.match(r"\s+of\b", suffix, re.I):
+            mod_re = _CAUSE_SINGULAR_MOD_RE if word == "cause" else _CAUSE_PLURAL_MOD_RE
+            if prefix.endswith("-") or mod_re.search(prefix) or re.match(r"\s+of\b", suffix, re.I):
                 continue
         hits.append(m)
     return hits
@@ -637,40 +643,83 @@ def check_citations(online: bool) -> list[Issue]:
     return out
 
 
-def planned_keys() -> list[str]:
-    """Extract pre-registered confirmatory keys from method.md (## Planned keys) and/or results/plan.json."""
+_KEY_TOKEN_RE = re.compile(r"`(" + KEY + r")`")
+_KEY_ONLY_SPAN_RE = re.compile(
+    r"^\s*(?:[*_]*`" + KEY + r"`[*_]*(?:\s*[,;/]\s*|\s+and\s+)?)+$",
+    re.I,
+)
+_LEADING_KEYS_RE = re.compile(
+    r"^\s*((?:[*_]*`" + KEY + r"`[*_]*(?:\s*[,;/]\s*|\s+and\s+)?)+)",
+    re.I,
+)
+
+
+def _parse_planned_keys() -> tuple[list[str], list[Issue]]:
+    """Extract pre-registered confirmatory keys and flag any backticked line that yields no key."""
     keys: list[str] = []
+    issues: list[Issue] = []
     seen: set[str] = set()
-    plan_json = load("results/plan.json", {})
-    if isinstance(plan_json, dict) and isinstance(plan_json.get("planned_keys"), list):
-        for k in plan_json["planned_keys"]:
-            if isinstance(k, str) and re.fullmatch(KEY, k) and k not in seen:
+
+    def add(found: list[str]) -> None:
+        for k in found:
+            if k not in seen:
                 seen.add(k)
                 keys.append(k)
 
+    plan_json = load("results/plan.json", {})
+    if isinstance(plan_json, dict) and isinstance(plan_json.get("planned_keys"), list):
+        add([k for k in plan_json["planned_keys"] if isinstance(k, str) and re.fullmatch(KEY, k)])
+
     method_text = read("method.md")
     m = re.search(r"^##\s+Planned\s+keys\b[^\n]*\n(.*?)(?=^##\s|\Z)", method_text, re.I | re.M | re.S)
-    if m:
-        for line in m.group(1).splitlines():
-            if bm := re.match(r"^\s*(?:[-*+]|\d+\.)\s+`(" + KEY + r")`", line):
-                cands = [bm.group(1)]
-            elif tm := re.match(r"^\s*\|\s*`(" + KEY + r")`\s*\|", line):
-                cands = [tm.group(1)]
-            elif re.fullmatch(r"\s*`" + KEY + r"`(?:\s*,\s*`" + KEY + r"`)*\s*", line):
-                cands = re.findall(r"`(" + KEY + r")`", line)
-            else:
-                cands = []
-            for k in cands:
-                if k not in seen:
-                    seen.add(k)
-                    keys.append(k)
-    return keys
+    if not m:
+        return keys, issues
+
+    for line in m.group(1).splitlines():
+        s = line.strip()
+        if not s or re.fullmatch(r"[\|\s:-]+", s):
+            continue
+        if re.match(r"^\W*none:[ \t]*\w", s, re.I):
+            continue
+        cands: list[str] = []
+        if s.startswith("|"):
+            cells = [c.strip() for c in s.removeprefix("|").removesuffix("|").split("|")]
+            for cell in cells:
+                if _KEY_ONLY_SPAN_RE.fullmatch(cell):
+                    cands.extend(_KEY_TOKEN_RE.findall(cell))
+        else:
+            body = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", s)
+            sep_m = re.search(r":|\s+[—–-]\s+", body)
+            if sep_m:
+                left = body[: sep_m.start()].strip()
+                right = body[sep_m.end() :].strip()
+                if "`" in left:
+                    cands = _KEY_TOKEN_RE.findall(left)
+                elif lm := _LEADING_KEYS_RE.match(right):
+                    cands = _KEY_TOKEN_RE.findall(lm.group(1))
+            elif lm := _LEADING_KEYS_RE.match(body):
+                cands = _KEY_TOKEN_RE.findall(lm.group(1))
+        if cands:
+            add(cands)
+        elif "`" in s:
+            issues.append(("ERROR", f"method.md Planned keys line has backticks but no readable key: {s[:80]}"))
+    return keys, issues
+
+
+def planned_keys() -> list[str]:
+    """Extract pre-registered confirmatory keys from method.md (## Planned keys) and/or results/plan.json."""
+    return _parse_planned_keys()[0]
 
 
 def check_plan() -> list[Issue]:
     """method.md must pre-register keys, or say why there are none."""
     text = read("method.md")
-    if not text.strip() or planned_keys() or re.search(r"^##\s+Planned\s+keys\b[^\n]*\n\W*none:[ \t]*\w.{7,}", text, re.I | re.M):
+    if not text.strip():
+        return []
+    keys, parse_issues = _parse_planned_keys()
+    if parse_issues:
+        return parse_issues
+    if keys or re.search(r"^##\s+Planned\s+keys\b[^\n]*\n\W*none:[ \t]*\w.{7,}", text, re.I | re.M):
         return []
     return [("ERROR", "method.md has no '## Planned keys'; list them in backticks, or write 'none: <reason>'")]
 

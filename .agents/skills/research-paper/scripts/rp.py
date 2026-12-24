@@ -100,6 +100,43 @@ HEDGE_RE = re.compile(
 Issue = tuple[str, str]  # (level, message)
 
 
+def _strong_claim_matches(text: str) -> list[re.Match[str]]:
+    """Return STRONG_CLAIM_RE matches excluding common noun uses of 'cause(s)'."""
+    hits: list[re.Match[str]] = []
+    for m in STRONG_CLAIM_RE.finditer(text):
+        if m.group(0).lower() in ("cause", "causes"):
+            prefix = text[: m.start()]
+            suffix = text[m.end() :]
+            if prefix.endswith("-"):
+                continue
+            if re.search(
+                r"\b(?:a|an|the|one|this|that|its|their|our|root|leading|main|primary|underlying|common|single|major|known|multiple|various|other|different|potential|possible)\s+$",
+                prefix,
+                re.I,
+            ):
+                continue
+            if re.match(r"\s+of\b", suffix, re.I):
+                continue
+        hits.append(m)
+    return hits
+
+
+def _hedge_terms(text: str) -> set[str]:
+    """Return hedging terms in text, excluding calendar month 'May'."""
+    out: set[str] = set()
+    for m in HEDGE_RE.finditer(text):
+        word = m.group(0)
+        if word == "May":
+            prefix = text[: m.start()]
+            suffix = text[m.end() :]
+            if re.match(r"\s+\d{1,4}\b", suffix) or re.search(
+                r"(?:\b\d{1,2}\s+|\b(?:in|by|since|from|until|before|after|of|during)\s+)$", prefix, re.I
+            ):
+                continue
+        out.add(word.lower())
+    return out
+
+
 def die(msg: str) -> None:
     sys.exit(f"ERROR: {msg}")
 
@@ -615,8 +652,15 @@ def planned_keys() -> list[str]:
     m = re.search(r"^##\s+Planned\s+keys\b[^\n]*\n(.*?)(?=^##\s|\Z)", method_text, re.I | re.M | re.S)
     if m:
         for line in m.group(1).splitlines():
-            for km in re.finditer(r"`(" + KEY + r")`", line):
-                k = km.group(1)
+            if bm := re.match(r"^\s*(?:[-*+]|\d+\.)\s+`(" + KEY + r")`", line):
+                cands = [bm.group(1)]
+            elif tm := re.match(r"^\s*\|\s*`(" + KEY + r")`\s*\|", line):
+                cands = [tm.group(1)]
+            elif re.fullmatch(r"\s*`" + KEY + r"`(?:\s*,\s*`" + KEY + r"`)*\s*", line):
+                cands = re.findall(r"`(" + KEY + r")`", line)
+            else:
+                cands = []
+            for k in cands:
                 if k not in seen:
                     seen.add(k)
                     keys.append(k)
@@ -751,7 +795,7 @@ def check_claims() -> list[Issue]:
     for n, sent in draft_sentences():
         hits = [
             m.group(0)
-            for m in STRONG_CLAIM_RE.finditer(sent)
+            for m in _strong_claim_matches(sent)
             if not re.search(r"\b(?:not|cannot|never|no evidence|không)\b[\w\s]{0,20}$", sent[: m.start()], re.I)
         ]
         if hits:
@@ -906,19 +950,28 @@ def _image_dimensions(path: Path) -> tuple[int, int] | None:
         return int(w), int(h)
     if len(data) >= 4 and data[:2] == b"\xff\xd8":
         i = 2
-        while i + 9 < len(data):
-            if data[i] != 0xFF:
+        while i + 3 < len(data):
+            while i < len(data) and data[i] != 0xFF:
+                i += 1
+            while i < len(data) and data[i] == 0xFF:
+                i += 1
+            if i >= len(data):
                 break
-            marker = data[i + 1]
+            marker = data[i]
+            i += 1
+            if marker in (0xD8, 0xD9, 0x01) or 0xD0 <= marker <= 0xD7:
+                continue
             if marker in (0xC0, 0xC1, 0xC2, 0xC3):
-                h, w = struct.unpack(">HH", data[i + 5 : i + 9])
-                return int(w), int(h)
-            if i + 4 > len(data):
+                if i + 7 <= len(data):
+                    h, w = struct.unpack(">HH", data[i + 3 : i + 7])
+                    return int(w), int(h)
                 break
-            seg_len = struct.unpack(">H", data[i + 2 : i + 4])[0]
+            if i + 2 > len(data):
+                break
+            seg_len = struct.unpack(">H", data[i : i + 2])[0]
             if seg_len < 2:
                 break
-            i += 2 + seg_len
+            i += seg_len
     return None
 
 
@@ -969,16 +1022,16 @@ def audit_diff_lines(old_lines: list[str], new_lines: list[str]) -> list[Issue]:
         rem_text = " ".join(removed_block)
         add_text = " ".join(added_block)
 
-        rem_strong = {m.group(0).lower() for m in STRONG_CLAIM_RE.finditer(rem_text)}
+        rem_strong = {m.group(0).lower() for m in _strong_claim_matches(rem_text)}
         for line in added_block:
-            for m in STRONG_CLAIM_RE.finditer(line):
+            for m in _strong_claim_matches(line):
                 phrase = m.group(0).lower()
                 if phrase not in rem_strong:
                     out.append(("WARN", f"claim-strength escalation (+): '{m.group(0)}' in \"{line.strip()[:90]}\""))
 
         if removed_block and added_block:
-            rem_hedges = {m.group(0).lower() for m in HEDGE_RE.finditer(rem_text)}
-            add_hedges = {m.group(0).lower() for m in HEDGE_RE.finditer(add_text)}
+            rem_hedges = _hedge_terms(rem_text)
+            add_hedges = _hedge_terms(add_text)
             if rem_hedges and not add_hedges:
                 out.append(
                     (
@@ -1280,6 +1333,10 @@ def main() -> None:
 
     a = ap.parse_args()
     if a.cmd != "init":
+        for attr in ("file", "csl", "reference_doc"):
+            val = getattr(a, attr, None)
+            if isinstance(val, str) and val and not Path(val).is_absolute() and Path(val).exists():
+                setattr(a, attr, str(Path(val).resolve()))
         if not Path(a.root).is_dir():
             die(f"no folder {a.root}")
         os.chdir(a.root)

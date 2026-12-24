@@ -10,9 +10,9 @@ A structured, human-in-the-loop workspace for writing scientific papers from scr
 
 - **7 gated stages with SHA-256 lockfiles:** Progress is tracked in `state.json`. Approving a gate hashes key deliverables so later edits cannot silently drift from approved decisions.
 - **Built-in 5-source literature search (no server required):** `rp.py lit search` queries arXiv, OpenAlex, Crossref, PubMed, and Semantic Scholar directly with Union-Find deduplication, authoritative metadata merging, and BM25+RRF ranking — or automatically upgrades to a running `arxivLM` server when available. Also imports `.bib` / `.ris` exports from Zotero/EndNote/Scopus.
-- **Pre-registration & single source of truth for numbers:** Confirmatory keys are pre-registered in `method.md` (`## Planned keys`). Analysis scripts write study numbers to `results/values.json` with source files; prose uses `{{key}}` instead of hand-typed numbers, preventing dropped null results or fabricated numbers.
-- **Verified citations & L3 hygiene:** Citations use `[@key]` from `refs.json`, verified online against `doi.org`, Crossref (including retraction notices), OpenAlex, and Semantic Scholar. Notes track `read: fulltext|abstract` and `loc:` anchors; `rp.py` warns when an abstract-only source is cited for specific metrics, methods, or limitations.
-- **Fresh-eyes review, claim-strength audit & 7-mode failure check:** Stage 5 uses blind pre-committed fatal-flaw criteria, a Concession Threshold anti-sycophancy rule, and self-fact-checking. Stage 6 audits `rp.py diff` for claim-strength escalation or lost hedges, checks figures, and enforces the 7-mode AI research failure checklist (Lu et al., 2026) in `audit.md` before freezing.
+- **Pre-registration & exact cell provenance for numbers:** Confirmatory keys are pre-registered in `method.md` (`## Planned keys`, or `none: <reason>` for non-quantitative studies) and locked at Gate 2. Analysis scripts write study numbers to `results/values.json` with exact CSV/TSV/JSON cell addresses (`"at"`); prose uses `{{key}}` instead of hand-typed numbers, and `rp.py` verifies every planned key is both computed and reported in `draft.md`.
+- **Verified citations & L3 hygiene:** Citations use `[@key]` or `[@key, p. 6]` from `refs.json` (bare `@key` is flagged), verified online against `doi.org`, Crossref (including retraction notices), OpenAlex, and Semantic Scholar. Notes track `read: fulltext|abstract` and `loc:` anchors; `rp.py` warns when an abstract-only source is cited for specific metrics, methods, or limitations.
+- **Fresh-eyes review, claim-strength audit & 7-mode failure check:** Stage 5 uses blind pre-committed fatal-flaw criteria, a Concession Threshold anti-sycophancy rule, and self-fact-checking. Stage 6 checks strong/causal wording across the whole draft and revision diffs (`rp.py diff`), inspects figures, and enforces `rp.py audit` — a structured `audit.md` table covering all 7 AI research failure modes (Lu et al., 2026) with real file/`{{key}}` evidence plus every item of the declared reporting checklist (`C1..Cn`).
 - **Token hygiene:** One paper and one stage per session. Bulk search results (`literature.jsonl`) and raw data are never dumped into agent context.
 
 ---
@@ -33,7 +33,9 @@ A structured, human-in-the-loop workspace for writing scientific papers from scr
 rese-archie/
 ├── AGENTS.md                        # Workspace rules for agents
 ├── CLAUDE.md                        # Points Claude Code to AGENTS.md
-├── tests/test_rp.py                 # Offline unit & end-to-end test suite
+├── tests/
+│   ├── test_rp.py                   # Offline unit & end-to-end lifecycle tests
+│   └── test_seeded_errors.py        # 17 seeded-error checks & token-budget guardrails
 ├── .claude/skills/research-paper/   # Canonical skill source (edit here)
 │   ├── SKILL.md                     # Core rules & stage table
 │   ├── stages/                      # 1-discover.md ... 7-finalize.md
@@ -127,13 +129,13 @@ rp reopen <gate> --why "<reason>"
 
 ### Stage 2 — Design & Data (`stages/2-design.md`)
 - **Goal:** Lock a valid methodology, pre-registered confirmatory keys, and clean data *before* seeing outcomes.
-- **Process:** Match design ceiling to question → load matching opt-in checklist from `checklists/` → write `method.md` including `## Planned keys` → check ethics/consent/licenses → pilot → clean `data/raw/` into `data/clean/` via scripts in `analysis/` → write `data_report.md`.
+- **Process:** Match design ceiling to question → load matching opt-in checklist from `checklists/` → write `method.md` including `## Planned keys` (or `none: <reason>`) → check ethics/consent/licenses → pilot → clean `data/raw/` into `data/clean/` via scripts in `analysis/` → write `data_report.md`.
 - **Outputs:** `method.md`, `data_report.md`, `data/clean/`.
-- **Gate 2 locks:** `method.md`, `data_report.md`, `data/clean/`.
+- **Gate 2 locks:** `method.md`, `data_report.md`, `data/clean/` (requires `## Planned keys` or `none: <reason>`).
 
 ### Stage 3 — Analyze (`stages/3-analyze.md`)
 - **Goal:** Reproducible results generated from `data/clean/` by one entry-point script (e.g. `analysis/run.sh`).
-- **Process:** Run planned analyses first (extra analyses go in `exploratory_*`) → report effect sizes, uncertainty, and null results → suspect surprisingly strong results (M1/M3/M4/M5) → have the script write `results/values.json` → generate tables/figures and inspect images with `rp figures` → cross-check with `rp numbers` (verifying 100% of `## Planned keys` and source provenance) + independent recomputation of key numbers.
+- **Process:** Run planned analyses first (extra analyses go in `exploratory_*`) → report effect sizes, uncertainty, and null results → suspect surprisingly strong results (M1/M3/M4/M5) → have the script write `results/values.json` (including `"at"` cell coordinates for CSV/TSV/JSON files) → generate tables/figures and inspect images with `rp figures` → cross-check with `rp numbers` (verifying 100% of `## Planned keys` and exact cell provenance) + independent recomputation of key numbers.
 - **Outputs:** `results/values.json`, `results/summary.md`, tables, `figures/`.
 - **Gate 3 locks:** `results/` (requires `rp numbers` to pass with zero errors).
 
@@ -157,7 +159,7 @@ rp reopen <gate> --why "<reason>"
 - **Goal:** Confirm every fix is real, rule out the 7 AI research failure modes, verify all evidence, then freeze content.
 - **Process (new session):**
   1. Run `rp diff` — compare edits against `Fixed when` and review automatic claim-strength escalation, lost-hedge, and dropped-`{{key}}` warnings.
-  2. Run `rp check --online` (citations/DOIs/retractions/OpenAlex/S2/locators/abstract-overclaim, planned keys & number provenance, figures, 8-word overlap, open review items, 7-mode audit, diff drift).
+  2. Run `rp check --online` (citations/DOIs/retractions/OpenAlex/S2/locators/bare `@key`/abstract-overclaim, planned keys & exact cell provenance, draft strong-wording check, figures, 8-word overlap, open review items, `audit.md`, diff drift; pass `--all` to show uncapped warnings).
   3. Run `rp pairs` to audit every cited sentence against `notes.md` (`loc:`) and full texts; run `rp figures` and visually inspect every image.
   4. `rp audit`, then fill in `audit.md`: the 7 AI research failure modes (M1–M7, Lu et al. 2026), each with a file or `{{key}}` as evidence, and every item of the declared checklist.
 - **Gate 6 locks:** `draft.md`, `refs.json`, `results/`, `figures/`, `audit.md` (re-runs `rp check --online --require-audit` and blocks on any `ERROR` or `SUSPECTED` mode).
@@ -195,10 +197,10 @@ rp.py lit add <n1> [n2 ...]                  # Add selected papers into refs.jso
 
 ### Verification, Figures & Revision Tracking
 ```bash
-rp.py numbers                                # Verify planned keys & results/values.json provenance
+rp.py numbers                                # Verify planned keys & results/values.json cell provenance
 rp.py audit                                  # Write the blank audit.md table (M1-M7 + checklist items)
 rp.py figures                                # Check referenced figures, dimensions & print visual checklist
-rp.py check [--online] [--require-audit]     # Run all 7 mechanical checks
+rp.py check [--online] [--all] [--require-audit]  # Run all mechanical checks (caps warnings at 10 unless --all)
 rp.py pairs                                  # List every cited sentence with [fulltext|abstract] tags
 rp.py snapshot                               # Save draft.md -> build/draft.rN.md before revising
 rp.py diff [--audit-only]                    # Unified diff + automatic claim-strength & value drift audit

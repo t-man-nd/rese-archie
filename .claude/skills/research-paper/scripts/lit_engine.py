@@ -376,8 +376,11 @@ def search_arxiv(
     year_to: int | None,
     fetcher: Fetcher,
 ) -> list[dict[str, Any]]:
-    tokens = [tok.strip('",:;()[]') for tok in query.strip().split() if tok.strip('",:;()[]')]
-    base = " AND ".join(f"all:{tok}" for tok in tokens) if tokens else "all:science"
+    if re.search(r"\b(?:ti|au|abs|co|jr|cat|rn|id|all):|\b(?:AND|OR|ANDNOT)\b", query):
+        base = query.strip()
+    else:
+        tokens = [tok.strip('",:;()[]') for tok in query.strip().split() if tok.strip('",:;()[]')]
+        base = " AND ".join(f"all:{tok}" for tok in tokens) if tokens else "all:science"
     if year_from is not None or year_to is not None:
         from_ts = f"{year_from}01010000" if year_from is not None else "199101010000"
         to_ts = f"{year_to}12312359" if year_to is not None else "299912312359"

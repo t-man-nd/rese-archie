@@ -590,6 +590,60 @@ class TestRpScientificChecksAndLifecycle(unittest.TestCase):
                 cit = rp.check_citations(online=True)
             self.assertTrue(any(lv == "ERROR" and "retraction notice" in m for lv, m in cit))
 
+    def test_regression_fixes_paths_planned_keys_wording_arxiv_jpeg(self) -> None:
+        # 1. Relative file path passed from caller cwd with -C <paper>
+        self._run_cli("init", str(self.root), "--title", "Regression Study")
+        caller_dir = self.root.parent
+        rel_bib = caller_dir / "caller_export.bib"
+        rel_bib.write_text(
+            "@article{ng2025, title={Caller Path Test}, author={Ng, Bo}, year={2025}, doi={10.1000/caller}}\n",
+            encoding="utf-8",
+        )
+        with chdir(caller_dir):
+            out = self._run_cli("-C", str(self.root), "lit", "import", "caller_export.bib")
+            self.assertIn("1 new", out)
+
+        # 2. planned_keys ignores inline code inside descriptions, handles bullets/tables/bare lists
+        with chdir(self.root):
+            Path("method.md").write_text(
+                "## Planned keys\n"
+                "- `acc_ours`: test accuracy computed with `sklearn` on `split_v2`\n"
+                "| `f1_base` | baseline from `baseline.py` |\n"
+                "`auc_ours`, `ece_ours`\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(rp.planned_keys(), ["acc_ours", "f1_base", "auc_ours", "ece_ours"])
+
+            # 3. Noun 'cause(s)' and month 'May' do not cause false positives
+            Path("draft.md").write_text(
+                "Heart disease is a leading cause of death; we analyzed all-cause mortality and root cause factors.\n"
+                "We also reviewed known causes of diabetes.\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(rp.check_claims(), [])
+            self.assertEqual(
+                rp.audit_diff_lines(["Data were collected in May 2024."], ["Data were collected in June 2024."]),
+                [],
+            )
+
+            # 4. JPEG dimensions with repeated 0xFF padding bytes before SOF0
+            jpg = b"\xff\xd8\xff\xe0\x00\x04\x00\x00\xff\xff\xc0\x00\x0b\x08" + struct.pack(">HH", 600, 800) + b"\x03\x00\x00"
+            p_jpg = Path("figures/plot.jpg")
+            p_jpg.write_bytes(jpg)
+            self.assertEqual(rp._image_dimensions(p_jpg), (800, 600))
+
+        # 5. search_arxiv preserves fielded queries without prefixing all:
+        seen_urls: list[str] = []
+
+        def fake_fetcher(url: str, headers, timeout: float) -> bytes:
+            seen_urls.append(url)
+            return b'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"></feed>'
+
+        lit_engine.search_arxiv("ti:RAG AND cat:cs.CL", 5, None, None, fake_fetcher)
+        self.assertEqual(len(seen_urls), 1)
+        self.assertIn("ti%3ARAG", seen_urls[0])
+        self.assertNotIn("all%3Ati", seen_urls[0])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -11,6 +11,7 @@ put() {
     echo "Already in place: $dest"
     return
   fi
+  rm -rf "$dest/stages" "$dest/scripts" "$dest/checklists"
   mkdir -p "$dest/stages" "$dest/scripts" "$dest/checklists"
   cp "$src"/SKILL.md "$src"/NOTICE.md "$src"/install.sh "$dest/"
   cp "$src"/stages/*.md "$dest/stages/"

@@ -1,38 +1,37 @@
 # Stage 6: Verify and freeze
 
-Goal: confirm that the fixes are real and the paper is accurate, then stop changing it.
+Goal: confirm that the fixes are real, rule out the 7 AI research failure modes, verify all evidence, then freeze content.
 
-Use a new session. Load `review.md` and the output of the commands below, not the whole draft.
+Use a new session. Load `review.md`, and the output of the commands below — not the whole draft.
 
-## 1. Re-review the changes
+## 1. Re-review the changes & claim-strength drift
 
-`RP diff` prints what changed since the snapshot. For each Critical and Major item, compare the diff with its "Fixed when" column, which was written before the revision. Judge the text itself, not the explanation of it: fixed, partly, not fixed, or worse. Then look through the diff for new problems: a stronger verb, a lost hedge, a dropped null result, a changed number.
+`RP diff` prints what changed since the snapshot and automatically runs a claim-strength & value drift audit. For each Critical and Major item, compare the diff with its "Fixed when" column (written before the revision). Judge the text itself, not the explanation: fixed, partly, not fixed, or worse. Inspect every drift warning: escalated verbs, lost hedges, or dropped `{{key}}` placeholders (including null results).
 
 ## 2. Mechanical checks
 
-`RP check --online` runs four checks:
+`RP check --online` finds unknown or dead references, retractions, missing locators, wrong or hand-typed numbers, unreported planned keys, strong wording, broken figures, copied 8-word runs, open review items, drift since the snapshot, and gaps in `audit.md`. It cannot tell whether a passage supports the sentence, whether a figure misleads, or whether a status is honest.
 
-| Check | Finds | Cannot tell |
-|---|---|---|
-| citations | unknown keys, DOIs that do not resolve, wrong titles, retraction notices | whether the source supports the sentence |
-| numbers | unknown `{{keys}}`, values absent from their source, numbers typed by hand | whether the right value was used |
-| overlap | 8-word runs shared with stored abstracts and files in `sources/` | copying from anything not stored |
-| review | Critical or Major items still open | whether a status is honest |
+Fix every ERROR. Go through each WARN (`--all` prints the ones cut short) and fix it or record why it is acceptable. `UNVERIFIED` means not checked, so resolve it by hand.
 
-Fix every ERROR. Go through each WARN and either fix it or tell the user why it is acceptable. `UNVERIFIED` means not checked, so resolve it by hand.
+## 3. Sources and figures
 
-## 3. Does each source support its sentence?
+- **`RP pairs`** lists every cited sentence with each key's read status. Compare each with `notes.md` (using its `loc:` anchor), and with the full text for core claims. Watch for findings reported more strongly than the source, reviews cited as primary results, and specific claims resting on an abstract. Fix the sentence or citation.
+- **`RP figures`** prints the visual checklist. Open and inspect each image before freezing.
 
-`RP pairs` lists every sentence that has a citation. Compare each with that source's section in `notes.md`, and with the full text for those that carry the argument. Watch for a finding reported more strongly than the source does, a review cited for a primary result, and a specific claim resting on an abstract. Fix the sentence or the citation.
+## 4. Audit (`audit.md`)
 
-## 4. Similarity
+`RP audit` writes the table to fill in: the seven AI research failure modes (Lu et al., 2026) and the items of the checklist declared in `brief.md`. Fill it from what you checked in this session, never from memory.
 
-The overlap check is only a screen. If the venue or university provides Turnitin or iThenticate, the user should run it now, on `build/paper.md`, because a hit means rewriting and that has to happen before the freeze.
+- **M1–M7:** `CLEAR` must name an existing file or a `{{key}}` as evidence, such as `results/recheck.csv` or `brief.md`, and say what it shows. `SUSPECTED` blocks the freeze. `N/A` needs a reason and is only for M1, M3, M5 and M6 in non-empirical work. `OVERRIDDEN` needs the author's own reasoning.
+- **C1, C2, ...:** `REPORTED` and where in the paper, or `N/A` and why.
 
-## 5. Residual items
+List accepted warnings and the figure inspection at the bottom.
 
-Anything not fixed becomes a disclosed limitation, a narrower claim, or a return to an earlier stage. The user decides which.
+## 5. Similarity & residual items
+
+The overlap check is only a screen. If the venue or university provides Turnitin or iThenticate, the user should run it now on `build/paper.md` before the freeze. Anything not fixed becomes a disclosed limitation, a narrower claim, or a return to an earlier stage (`RP reopen`).
 
 ## Gate 6: freeze
 
-Show the result for each Critical and Major item, the check totals, the accepted warnings, and what was not verified. `RP approve 6` reruns the checks online, refuses while an ERROR remains, and then locks the draft, references, results and figures. After this, only layout may change. If a content error turns up later, use `RP reopen 6`, fix it, and recheck only what changed.
+Show the result for each Critical and Major item, the 7-mode audit table, the check totals, the accepted warnings, and what was not verified. `RP approve 6` reruns all checks online and refuses while an ERROR remains, then locks `draft.md`, `refs.json`, `results/`, `figures/`, and `audit.md`. After this, only layout may change. If a content error turns up later, use `RP reopen 6`, fix it, and recheck only what changed.

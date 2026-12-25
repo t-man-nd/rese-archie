@@ -11,10 +11,14 @@ put() {
     echo "Already in place: $dest"
     return
   fi
-  mkdir -p "$dest/stages" "$dest/scripts"
+  rm -rf "$dest/stages" "$dest/scripts" "$dest/checklists"
+  mkdir -p "$dest/stages" "$dest/scripts" "$dest/checklists"
   cp "$src"/SKILL.md "$src"/NOTICE.md "$src"/install.sh "$dest/"
   cp "$src"/stages/*.md "$dest/stages/"
-  cp "$src"/scripts/rp.py "$dest/scripts/"
+  cp "$src"/scripts/*.py "$dest/scripts/"
+  if compgen -G "$src/checklists/*.md" > /dev/null; then
+    cp "$src"/checklists/*.md "$dest/checklists/"
+  fi
   echo "Installed: $dest"
 }
 
